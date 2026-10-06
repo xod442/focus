@@ -1,0 +1,26 @@
+# Foundry-compatible image: non-root (already), listens on 8080, persists to the
+# Foundry volume at /data (DB path is already /data/focus.db). The original
+# ./Dockerfile is kept for the legacy edge-box deploy. At registration: allocate
+# a /data volume + set FOCUS_SECRET_KEY (and SSO_SHARED_SECRET if the holo SSO
+# hand-off is used).
+# NOTE: host-network SMTP from the edge box is not available under Foundry's
+# isolated network.
+FROM python:3.12-slim
+
+WORKDIR /srv
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app ./app
+COPY scripts ./scripts
+
+RUN useradd -r -u 10001 focus \
+    && mkdir -p /data \
+    && chown -R focus:focus /data /srv
+ENV FOCUS_DB_PATH=/data/focus.db
+
+USER focus
+
+EXPOSE 8080
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
