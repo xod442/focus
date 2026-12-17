@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}FOCUS{% endblock %}</title>
-  <link rel="stylesheet" href="{{ rp }}/assets/style.css?v=20261020-work">
+  <link rel="stylesheet" href="{{ rp }}/assets/style.css?v=20261217-extend-due">
   <script src="{{ rp }}/assets/navigation.js?v=20261005-nav" defer></script>
   {% block head_extra %}{% endblock %}
 </head>
@@ -18,9 +18,12 @@
     {% set path = request.url.path %}
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" hidden>Menu</button>
     <nav class="nav" id="primary-nav" aria-label="Main navigation">
-      <a class="navlink" href="{{ rp }}/"{% if path == '/' %} aria-current="page"{% endif %}>Home</a>
-      <a class="navlink" href="{{ rp }}/work"{% if path == '/work' or path.startswith('/tasks') or path.startswith('/action-items') or path.startswith('/users/') %} aria-current="page"{% endif %}>Work{% if attention_count(request) %}<span class="nav-badge" title="Unread messages / action items needing your attention">{{ attention_count(request) }}</span>{% endif %}</a>
-      <a class="navlink" href="{{ rp }}/presentations"{% if path.startswith('/presentations') %} aria-current="page"{% endif %}>Presentations</a>
+      <a class="navlink" href="{{ rp }}/"{% if path == '/' %} aria-current="page"{% endif %}>Home{% if attention_count(request) %}<span class="nav-badge" title="Action items needing your attention">{{ attention_count(request) }}</span>{% endif %}</a>
+      <a class="navlink" href="{{ rp }}/team"{% if path == '/team' %} aria-current="page"{% endif %}>Team</a>
+      <a class="navlink" href="{{ rp }}/review"{% if path == '/review' %} aria-current="page"{% endif %}>Review</a>
+      {% if user.role in ['admin', 'manager'] and user.is_active %}
+      <a class="navlink" href="{{ rp }}/leadership"{% if path == '/leadership' %} aria-current="page"{% endif %}>Leadership Summary</a>
+      {% endif %}
       <a class="navlink" href="{{ rp }}/metrics"{% if path == '/metrics' %} aria-current="page"{% endif %}>Metrics</a>
       {% if config.SSO_SHARED_SECRET %}
       <a class="navlink holo-link" href="{{ rp }}/go/holo" target="_blank" rel="noopener"

@@ -1,7 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Work · FOCUS{% endblock %}
+{% block title %}{{ 'Review' if review_mode else 'Work' }} · FOCUS{% endblock %}
 {% block content %}
+{% set home_view = request.url.path == '/' %}
 
+{% if review_mode %}
+<h1>Review</h1>
+{% else %}
 <div class="page-head">
   <div>
     <h1>{{ 'My Work' if person_sel == 'me' else 'Team Work' }}</h1>
@@ -10,79 +14,42 @@
   <div class="backup-actions">
     <a class="btn btn-sm ghost mine-chip{% if person_sel == 'me' %} active{% endif %}"
        href="{{ rp }}/work?status_filter=open&amp;person=me">My Work</a>
-    <a class="btn btn-sm ghost" href="{{ rp }}/work">Team View</a>
+    <a class="btn btn-sm ghost" href="{{ rp }}/team">Team View</a>
+    {% if home_view %}
+    <a class="btn btn-sm ghost" href="{{ rp }}/users/me/executive?days=30">Progress summary</a>
+    {% endif %}
     <a class="btn btn-sm" href="{{ rp }}/action-items/new">+ New Action Item</a>
   </div>
 </div>
+{% endif %}
 
 {% if msg %}<div class="alert {{ 'success' if ok else 'error' }}">{{ msg }}</div>{% endif %}
 
-{% if not person_sel %}
-<section class="card">
-  <h2>Team workload</h2>
-  <p class="hint">Active action items by owner, including self-initiated work. Counts show visibility, not equivalent effort.</p>
-  <div class="table-scroll">
-  <table class="tbl">
-    <thead><tr><th>Owner</th><th>Active</th><th>Not started</th><th>In progress</th><th>Blocked</th><th>High priority</th><th>Overdue</th></tr></thead>
-    <tbody>
-    {% for r in workload_rows %}
-    <tr>
-      <td><a class="record-link" href="{{ rp }}/work?person={{ r.owner.id }}">{{ r.owner.email }}</a>{% if not r.owner.is_active %} <span class="pill amber">{{ 'invite pending' if r.owner.is_pending_registration else 'inactive' }}</span>{% endif %}</td>
-      <td><strong>{{ r.total }}</strong></td><td>{{ r.not_started }}</td><td>{{ r.in_progress }}</td>
-      <td>{{ r.blocked }}</td><td>{{ r.high }}</td><td>{{ r.overdue }}</td>
-    </tr>
+{% if not review_mode %}
+{% if my_status_counts %}
+<section class="card" aria-labelledby="my-work-summary">
+  <h2 id="my-work-summary">My Work at a glance</h2>
+  <div class="kpi-grid">
+    <div class="kpi k-teal">
+      <div class="kpi-n">{{ my_status_counts.values() | sum }}</div>
+      <div class="kpi-l">Total assigned</div>
+    </div>
+    {% set status_colors = {'in_progress': 'k-blue', 'blocked': 'k-red', 'completed': 'k-green'} %}
+    {% for status, count in my_status_counts.items() %}
+    <div class="kpi {{ status_colors.get(status, '') }}">
+      <div class="kpi-n">{{ count }}</div>
+      <div class="kpi-l">{{ status.replace('_', ' ') | capitalize }}</div>
+    </div>
     {% endfor %}
-    </tbody>
-  </table>
   </div>
-  {% if user.role in ['admin', 'manager'] %}
-  <details class="work-transfer" id="work-transfer">
-    <summary>Transfer an owner's open action items</summary>
-    <p class="hint">For turnover or workload balancing. Completed items stay with their owner; history and dates are preserved.</p>
-    <form method="post" action="{{ rp }}/action-items/transfer" onsubmit="return confirm('Transfer all open action items to the selected new owner?');">
-      <label>From<select name="source_id" required><option value="">Select current owner</option>{% for u in all_users %}<option value="{{ u.id }}">{{ u.email }}{% if not u.is_active %} (inactive / invite pending){% endif %}</option>{% endfor %}</select></label>
-      <label>New owner<select name="assignee_id" required><option value="">Select new owner</option>{% for u in assignees %}<option value="{{ u.value }}">{{ u.email }}{% if u.pending %} (invite pending){% endif %}</option>{% endfor %}</select></label>
-      <button class="btn btn-sm" type="submit">Transfer open items</button>
-    </form>
-  </details>
-  {% endif %}
 </section>
 {% endif %}
 
-<section class="card">
-  <h2>My Messages <span class="muted">— quick pings sent to you; clear once read</span></h2>
-  {% if my_messages %}
-  <ul class="msg-list">
-    {% for m in my_messages %}
-    <li class="msg-row">
-      <div class="msg-body">
-        <div class="msg-text">{{ m.body }}</div>
-        <div class="muted msg-meta">
-          from {{ m.sender.email }} · {{ m.created_at.strftime('%Y-%m-%d %H:%M') }}
-          {% if m.related_label %}
-            {% if m.related_kind == 'task' %}· <a class="doc-link" href="{{ rp }}/tasks/{{ m.related_id }}/edit">{{ m.related_label }}</a>
-            {% elif m.related_kind == 'action_item' %}· <a class="doc-link" href="{{ rp }}/action-items/{{ m.related_id }}/edit">{{ m.related_label }}</a>
-            {% else %}· {{ m.related_label }}{% endif %}
-          {% endif %}
-        </div>
-      </div>
-      <div class="msg-actions">
-        <button type="button" class="icon-btn" title="Reply to {{ m.sender.email }}"
-                onclick="openReplyModal(this)"
-                data-id="{{ m.id }}" data-to="{{ m.sender.email }}">&#8617;</button>
-        <form method="post" action="{{ rp }}/messages/{{ m.id }}/clear"
-              onsubmit="return confirm('Clear this message? This cannot be undone.');">
-          <button type="submit" class="icon-btn" title="Clear this message">&times;</button>
-        </form>
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted">No messages right now.</p>
-  {% endif %}
-</section>
+{% if not person_sel %}
+{% include "_team_workload.html" %}
+{% endif %}
 
+{% if not home_view %}
 <form method="get" action="{{ rp }}/work" class="filter-bar">
   <label class="filter-label" for="status_filter">Status</label>
   <select id="status_filter" name="status_filter" onchange="this.form.submit()">
@@ -110,26 +77,50 @@
     <a class="btn btn-sm ghost exec-cta" href="{{ rp }}/users/{{ person_sel }}/executive?days=30">Progress summary</a>
   {% endif %}
 </form>
+{% endif %}
+{% endif %}
 
 <section class="card">
   <h2>Action Items</h2>
   {% if item_rows %}
   <div class="table-scroll">
-  <table class="tbl">
-    <thead><tr><th>Title / latest update</th><th>Created by</th><th>Owner</th><th>Status</th><th>Priority / due</th><th>Actions</th></tr></thead>
+  <table class="tbl{% if review_mode %} review-items{% endif %}">
+    <thead><tr>
+      {% if review_mode %}<th>Owner</th>{% endif %}
+      <th{% if review_mode %} class="review-title-col"{% endif %}>Title / latest update</th><th>Created by</th>
+      {% if not review_mode %}<th>Owner</th>{% endif %}
+      <th>Status</th><th>Priority / due</th><th>Actions</th>
+    </tr></thead>
     <tbody>
     {% for row in item_rows %}
       {% set i = row.item %}
+      {% set latest_update %}
+        {% if i.notes %}<p class="hint">{{ i.notes[0].body }} &middot; {{ i.notes[0].created_at.strftime('%Y-%m-%d') }}</p>{% endif %}
+      {% endset %}
       <tr>
+        {% if review_mode %}<td>{{ i.assignee.email }}</td>{% endif %}
         <td>
+          {% if review_mode %}
+          <details class="review-log" data-review-log>
+            <summary>{{ i.display_title }}</summary>
+            <div id="review-entries-{{ i.id }}">
+              {% for note in i.review_notes %}
+              {% set editable = can_add_review_note and note.author_id == user.id %}
+              {% if editable or note.body.strip() %}{% include "_review_note.html" %}{% endif %}
+              {% endfor %}
+              {{ latest_update }}
+            </div>
+          </details>
+          {% else %}
           <a class="record-link" href="{{ rp }}/action-items/{{ i.id }}/edit">{{ i.display_title }}</a>
+          {% endif %}
           {% if i.overdue %}<span class="pill amber">overdue</span>{% endif %}
           {% if row.stale %}<span class="pill amber" title="No update in 2+ weeks">stale</span>{% endif %}
           {% if i.blocked_reason %}<p class="hint">Blocked: {{ i.blocked_reason }}</p>{% endif %}
-          {% if i.notes %}<p class="hint">{{ i.notes[0].body }} &middot; {{ i.notes[0].created_at.strftime('%Y-%m-%d') }}</p>{% endif %}
+          {% if not review_mode %}{{ latest_update }}{% endif %}
         </td>
         <td>{{ i.requested_by.email }}</td>
-        <td>{{ i.assignee.email }}</td>
+        {% if not review_mode %}<td>{{ i.assignee.email }}</td>{% endif %}
         <td>
           {% if i.status == 'completed' %}<span class="status-badge status-complete">completed</span>
           {% else %}<span class="status-badge status-{{ i.status }}">{{ i.status.replace('_', ' ') }}</span>{% endif %}
@@ -137,8 +128,14 @@
         </td>
         <td>{{ i.priority|capitalize }}{% if i.due_date %}<br>{{ i.due_date }}{% endif %}</td>
         <td class="backup-actions">
+          {% if not review_mode %}
           <a class="doc-link" href="{{ rp }}/action-items/{{ i.id }}/edit">edit</a>
-          {% if row.can_edit %}
+          {% endif %}
+          {% if review_mode and can_add_review_note %}
+          <button type="button" class="btn btn-sm" data-add-note="{{ rp }}/review/items/{{ i.id }}/notes"
+                  data-review-entries="review-entries-{{ i.id }}">Add Note</button>
+          <span class="hint" role="status" data-add-status></span>
+          {% elif row.can_edit %}
           <form method="post" action="{{ rp }}/action-items/{{ i.id }}/status">
             {% if i.status == 'not_started' %}<button class="btn-link dark" type="submit" name="status_value" value="in_progress">start</button>{% endif %}
             <button class="btn-link dark" type="submit">
@@ -146,13 +143,6 @@
             </button>
           </form>
           {% endif %}
-          <button type="button" class="icon-btn" title="Email {{ i.assignee.email }} about this action item"
-                  onclick="openEmailModal(this)"
-                  data-kind="action-items" data-id="{{ i.id }}" data-to="{{ i.assignee.email }}"
-                  data-label="Action Item #{{ i.id }}: {{ i.display_title }}">&#9993;</button>
-          <button type="button" class="icon-btn" title="Message {{ i.assignee.email }} about this action item"
-                  onclick="openMessageModal(this)"
-                  data-kind="action-items" data-id="{{ i.id }}" data-to="{{ i.assignee.email }}">&#128172;</button>
         </td>
       </tr>
     {% endfor %}
@@ -160,97 +150,51 @@
   </table>
   </div>
   {% else %}
-  <p class="muted">No action items match this filter.</p>
+  <p class="muted">
+    {% if home_view %}No active action items.
+    {% elif review_mode %}No action items yet.
+    {% else %}No action items match this filter.{% endif %}
+  </p>
   {% endif %}
 </section>
 
-<dialog id="emailModal">
-  <form method="post" id="emailForm">
-    <h2 id="emailModalTitle" style="margin-bottom:2px;">Email about this item</h2>
-    <p class="hint" id="emailModalSubtitle" style="margin:0 0 14px;"></p>
-    <label>To
-      <input type="email" name="to" id="emailTo" required>
-    </label>
-    <label>Subject
-      <input type="text" id="emailSubjectPreview" disabled>
-      <span class="hint">Automatically set from the record — not editable.</span>
-    </label>
-    <label>Note
-      <textarea name="note" id="emailNote" rows="4" placeholder="Add context for the recipient..." autofocus></textarea>
-    </label>
-    <div class="backup-actions" style="justify-content:flex-end;">
-      <button type="button" class="btn btn-sm ghost" onclick="document.getElementById('emailModal').close()">Cancel</button>
-      <button type="submit" class="btn btn-sm">Send email</button>
+{% if timeline %}
+<section class="card due-timeline" aria-labelledby="due-timeline-title">
+  <h2 id="due-timeline-title">Due date timeline</h2>
+  <p class="muted">Each bar runs from when the action item was created to the day it is due.</p>
+  <div class="timeline-grid">
+    <div class="timeline-row timeline-axis-row" aria-hidden="true">
+      <span class="timeline-label"></span>
+      <div class="timeline-track timeline-axis">
+        {% for tick in timeline.ticks %}
+        <span class="timeline-tick" style="left: {{ tick.left }}%">{{ tick.label }}</span>
+        {% endfor %}
+      </div>
     </div>
-  </form>
-</dialog>
-
-<dialog id="messageModal">
-  <form method="post" id="messageForm">
-    <h2 style="margin-bottom:2px;">Send a quick message</h2>
-    <p class="hint" id="messageModalSubtitle" style="margin:0 0 14px;"></p>
-    <label>Message <span class="muted">(max {{ message_max_len }} characters)</span>
-      <textarea name="body" id="messageBody" rows="3" maxlength="{{ message_max_len }}"
-                placeholder="Short note..." required autofocus></textarea>
-    </label>
-    <div class="backup-actions" style="justify-content:flex-end;">
-      <button type="button" class="btn btn-sm ghost" onclick="document.getElementById('messageModal').close()">Cancel</button>
-      <button type="submit" class="btn btn-sm">Send message</button>
+    {% for bar in timeline.bars %}
+    {% set i = bar.item %}
+    <div class="timeline-row">
+      <a class="timeline-label" href="{{ rp }}/action-items/{{ i.id }}/edit" title="{{ i.display_title }}">{{ i.display_title }}</a>
+      <div class="timeline-track">
+        <span class="timeline-today" style="left: {{ timeline.today_left }}%" title="Today"></span>
+        <span class="timeline-bar status-{{ i.status }}{% if i.overdue %} overdue{% endif %}"
+              style="left: {{ bar.left }}%; width: {{ bar.width }}%"
+              title="{{ i.display_title }} — due {{ i.due_date }}{% if i.overdue %} (overdue){% endif %}"></span>
+        <span class="timeline-due{% if i.overdue %} overdue{% endif %}"
+              style="left: {{ bar.left + bar.width }}%">{{ '{:%b} {}'.format(i.due_date, i.due_date.day) }}</span>
+      </div>
     </div>
-  </form>
-</dialog>
-
-<dialog id="replyModal">
-  <form method="post" id="replyForm">
-    <h2 style="margin-bottom:2px;">Reply</h2>
-    <p class="hint" id="replyModalSubtitle" style="margin:0 0 14px;"></p>
-    <label>Message <span class="muted">(max {{ message_max_len }} characters)</span>
-      <textarea name="body" id="replyBody" rows="3" maxlength="{{ message_max_len }}"
-                placeholder="Your reply..." required autofocus></textarea>
-    </label>
-    <div class="backup-actions" style="justify-content:flex-end;">
-      <button type="button" class="btn btn-sm ghost" onclick="document.getElementById('replyModal').close()">Cancel</button>
-      <button type="submit" class="btn btn-sm">Send reply</button>
-    </div>
-  </form>
-</dialog>
+    {% endfor %}
+  </div>
+  {% if timeline.undated_count %}
+  <p class="hint">{{ timeline.undated_count }} action item{{ '' if timeline.undated_count == 1 else 's' }} without a due date {{ 'is' if timeline.undated_count == 1 else 'are' }} not shown.</p>
+  {% endif %}
+</section>
+{% endif %}
 
 {% endblock %}
 {% block scripts %}
-<script>
-  function openEmailModal(btn) {
-    const kind = btn.dataset.kind;
-    const id = btn.dataset.id;
-    const to = btn.dataset.to;
-    const label = btn.dataset.label;
-    const form = document.getElementById('emailForm');
-    form.action = "{{ rp }}/" + kind + "/" + id + "/email";
-    document.getElementById('emailTo').value = to;
-    document.getElementById('emailSubjectPreview').value = label;
-    document.getElementById('emailModalSubtitle').textContent = "To: " + to;
-    document.getElementById('emailNote').value = '';
-    document.getElementById('emailModal').showModal();
-  }
-
-  function openMessageModal(btn) {
-    const kind = btn.dataset.kind;
-    const id = btn.dataset.id;
-    const to = btn.dataset.to;
-    const form = document.getElementById('messageForm');
-    form.action = "{{ rp }}/" + kind + "/" + id + "/message";
-    document.getElementById('messageModalSubtitle').textContent = "To: " + to;
-    document.getElementById('messageBody').value = '';
-    document.getElementById('messageModal').showModal();
-  }
-
-  function openReplyModal(btn) {
-    const id = btn.dataset.id;
-    const to = btn.dataset.to;
-    const form = document.getElementById('replyForm');
-    form.action = "{{ rp }}/messages/" + id + "/reply";
-    document.getElementById('replyModalSubtitle').textContent = "To: " + to;
-    document.getElementById('replyBody').value = '';
-    document.getElementById('replyModal').showModal();
-  }
-</script>
+{% if review_mode %}
+<script src="{{ rp }}/assets/review-notes.js" defer></script>
+{% endif %}
 {% endblock %}

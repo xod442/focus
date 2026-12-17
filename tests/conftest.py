@@ -118,7 +118,7 @@ def login(client, user: User, password: str = DEFAULT_PASSWORD):
 class FakeSMTP:
     """Stand-in for smtplib.SMTP: records every message 'sent' through it, or
     raises OSError if `.connect_error` is set (simulating an unreachable relay).
-    Shared by tests exercising app.notifier / the email-a-record routes."""
+    Used by tests exercising invitation email."""
 
     sent: list = []
     connect_error = False

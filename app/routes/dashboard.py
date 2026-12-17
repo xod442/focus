@@ -2,8 +2,10 @@
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy.orm import Session
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 from starlette import status as http_status
 
 from .. import permissions as perm
@@ -11,8 +13,8 @@ from ..db import get_db
 from ..assignees import assignee_options
 from ..deps import get_current_user
 from ..models import (
-    ActionItem, AuditLog, MESSAGE_BODY_MAX_LEN, Message, STATUS_COMPLETED,
-    User, ACTION_STATUSES,
+    ActionItem, STAFF_ROLES, STATUS_COMPLETED,
+    User, ACTION_STATUSES, REVIEW_NOTE_MAX_LEN, ReviewNote,
 )
 from ..web import templates
 
@@ -23,6 +25,43 @@ def _login() -> RedirectResponse:
     return RedirectResponse("/login", status_code=http_status.HTTP_303_SEE_OTHER)
 
 
+@router.get("/", response_class=HTMLResponse)
+def home(request: Request, db: Session = Depends(get_db), user: User | None = Depends(get_current_user)):
+    if user is None:
+        return _login()
+
+    # Older dashboard bookmarks carried their filters and status messages on /.
+    if any(key in request.query_params for key in ("status_filter", "person", "ok", "msg")):
+        return RedirectResponse(f"/work?{request.url.query}", status_code=http_status.HTTP_303_SEE_OTHER)
+
+    return _render_dashboard(request, db, user, status_filter="open", person="me", show_timeline=True)
+
+
+@router.get("/team", response_class=HTMLResponse)
+def team(
+    request: Request,
+    msg: str = "",
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
+):
+    if user is None:
+        return _login()
+
+    all_users = db.query(User).order_by(User.email).all()
+    open_items = db.query(ActionItem).filter(ActionItem.status != STATUS_COMPLETED).all()
+    return templates.TemplateResponse(
+        request,
+        "team.html",
+        {
+            "user": user,
+            "all_users": all_users,
+            "workload_rows": _workload_rows(all_users, open_items),
+            "assignees": assignee_options(db) if user.role in STAFF_ROLES else [],
+            "msg": msg,
+        },
+    )
+
+
 @router.get("/work", response_class=HTMLResponse)
 def dashboard(
     request: Request,
@@ -31,13 +70,135 @@ def dashboard(
     ok: int = 1,
     msg: str = "",
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user: User | None = Depends(get_current_user),
 ):
     if user is None:
         return _login()
 
-    all_users = db.query(User).order_by(User.email).all()
+    return _render_dashboard(request, db, user, status_filter=status_filter, person=person, ok=ok, msg=msg)
 
+
+@router.get("/review", response_class=HTMLResponse)
+def review(
+    request: Request,
+    ok: int = 1,
+    msg: str = "",
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
+):
+    if user is None:
+        return _login()
+
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        {
+            "user": user,
+            "review_mode": True,
+            "item_rows": _action_item_rows(db, user, status_filter="open", person="", review_mode=True),
+            "can_add_review_note": user.role in STAFF_ROLES,
+            "review_note_max_len": REVIEW_NOTE_MAX_LEN,
+            "ok": bool(ok),
+            "msg": msg,
+        },
+    )
+
+
+@router.get("/leadership", response_class=HTMLResponse)
+def leadership_summary(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
+):
+    if user is None:
+        return _login()
+    if user.role not in STAFF_ROLES or not user.is_active:
+        raise HTTPException(403, "Only managers and admins can view the leadership summary.")
+
+    return templates.TemplateResponse(
+        request,
+        "leadership.html",
+        {
+            "user": user,
+            "item_rows": _action_item_rows(db, user, status_filter="open", person=""),
+        },
+    )
+
+
+class ReviewNoteInput(BaseModel):
+    body: str = Field(max_length=REVIEW_NOTE_MAX_LEN)
+
+
+def _review_note_writer(user: User | None = Depends(get_current_user)) -> User:
+    if user is None:
+        raise HTTPException(401, "Sign in to save review notes.")
+    if user.role not in STAFF_ROLES or not user.is_active:
+        raise HTTPException(403, "Only managers and admins can write review notes.")
+    return user
+
+
+@router.post("/review/items/{item_id}/notes", response_class=HTMLResponse, status_code=201)
+def create_review_note(
+    request: Request,
+    item_id: int,
+    data: ReviewNoteInput,
+    db: Session = Depends(get_db),
+    user: User = Depends(_review_note_writer),
+):
+    if db.get(ActionItem, item_id) is None:
+        raise HTTPException(404, "Action item not found.")
+    note = ReviewNote(action_item_id=item_id, author_id=user.id, body=data.body)
+    db.add(note)
+    db.commit()
+    return templates.TemplateResponse(
+        request, "_review_note.html",
+        {"note": note, "editable": True, "review_note_max_len": REVIEW_NOTE_MAX_LEN},
+        status_code=201,
+    )
+
+
+@router.put("/review/notes/{note_id}", status_code=204)
+def save_review_note(
+    note_id: int,
+    data: ReviewNoteInput,
+    db: Session = Depends(get_db),
+    user: User = Depends(_review_note_writer),
+) -> Response:
+    note = db.get(ReviewNote, note_id)
+    if note is None:
+        raise HTTPException(404, "Review note not found.")
+    if note.author_id != user.id:
+        raise HTTPException(403, "Only the author can edit this review note.")
+    note.body = data.body
+    db.commit()
+    return Response(status_code=204)
+
+
+def _workload_rows(users: list[User], open_items: list[ActionItem]) -> list[dict[str, User | int]]:
+    rows = []
+    for owner in users:
+        owned = [i for i in open_items if i.assignee_id == owner.id]
+        if not owner.is_active and not owned:
+            continue
+        rows.append({
+            "owner": owner, "total": len(owned),
+            "not_started": sum(i.status == "not_started" for i in owned),
+            "in_progress": sum(i.status == "in_progress" for i in owned),
+            "blocked": sum(i.status == "blocked" for i in owned),
+            "high": sum(i.priority == "high" for i in owned),
+            "overdue": sum(i.overdue for i in owned),
+        })
+    return rows
+
+
+def _action_item_rows(
+    db: Session,
+    user: User,
+    *,
+    status_filter: str,
+    person: str,
+    review_mode: bool = False,
+) -> list[dict[str, ActionItem | bool]]:
     # "person" defaults to nothing selected (everyone); "me" is a shortcut for
     # the signed-in user's own id.
     person_id = None
@@ -47,6 +208,8 @@ def dashboard(
         person_id = int(person)
 
     items_q = db.query(ActionItem)
+    if review_mode:
+        items_q = items_q.options(selectinload(ActionItem.review_notes).joinedload(ReviewNote.author))
 
     if status_filter == "open":
         items_q = items_q.filter(ActionItem.status != STATUS_COMPLETED)
@@ -62,7 +225,7 @@ def dashboard(
         i.status == STATUS_COMPLETED, not (i.status == "blocked"), not i.overdue,
         {"high": 0, "normal": 1, "low": 2}[i.priority],
     ))
-    item_rows = [
+    return [
         {
             "item": i,
             "can_edit": perm.can_edit_action_item(user, i),
@@ -71,28 +234,65 @@ def dashboard(
         for i in items
     ]
 
-    open_items = db.query(ActionItem).filter(ActionItem.status != STATUS_COMPLETED).all()
-    workload_rows = []
-    for owner in all_users:
-        owned = [i for i in open_items if i.assignee_id == owner.id]
-        if not owner.is_active and not owned:
-            continue
-        workload_rows.append({
-            "owner": owner, "total": len(owned),
-            "not_started": sum(i.status == "not_started" for i in owned),
-            "in_progress": sum(i.status == "in_progress" for i in owned),
-            "blocked": sum(i.status == "blocked" for i in owned),
-            "high": sum(i.priority == "high" for i in owned),
-            "overdue": sum(i.overdue for i in owned),
-        })
 
-    # Each user's own message queue — only messages addressed to them.
-    my_messages = (
-        db.query(Message)
-        .filter(Message.recipient_id == user.id)
-        .order_by(Message.created_at.desc())
-        .all()
-    )
+def _due_timeline(items: list[ActionItem], today: date | None = None) -> dict | None:
+    """Lay out dated items as bars on one shared date axis, each ending on its due date."""
+    today = today or date.today()
+    dated = sorted((i for i in items if i.due_date), key=lambda i: i.due_date)
+    if not dated:
+        return None
+
+    starts = {i.id: min(i.created_at.date(), i.due_date) for i in dated}
+    axis_start = min(min(starts.values()), today)
+    axis_end = max(max(i.due_date for i in dated), today)
+    # Bars end at the close of the due day, so the axis covers one extra day.
+    span = (axis_end - axis_start).days + 1
+
+    def pct(d: date) -> float:
+        return round((d - axis_start).days / span * 100, 2)
+
+    tick_count = min(span, 6)
+    tick_days = sorted({round(n * (span - 1) / max(tick_count - 1, 1)) for n in range(tick_count)})
+    tick_dates = [axis_start + timedelta(days=n) for n in tick_days]
+    return {
+        "bars": [
+            {
+                "item": i,
+                "left": pct(starts[i.id]),
+                "width": round(((i.due_date - starts[i.id]).days + 1) / span * 100, 2),
+            }
+            for i in dated
+        ],
+        "ticks": [{"label": f"{d:%b} {d.day}", "left": pct(d)} for d in tick_dates],
+        "today_left": pct(today),
+        "undated_count": len(items) - len(dated),
+    }
+
+
+def _render_dashboard(
+    request: Request,
+    db: Session,
+    user: User,
+    *,
+    status_filter: str,
+    person: str,
+    ok: int = 1,
+    msg: str = "",
+    show_timeline: bool = False,
+) -> HTMLResponse:
+    item_rows = _action_item_rows(db, user, status_filter=status_filter, person=person)
+    all_users = db.query(User).order_by(User.email).all()
+    open_items = db.query(ActionItem).filter(ActionItem.status != STATUS_COMPLETED).all()
+    my_status_counts = {}
+    if person == "me":
+        counts = {
+            status: count
+            for status, count in db.query(ActionItem.status, func.count(ActionItem.id))
+            .filter(ActionItem.assignee_id == user.id)
+            .group_by(ActionItem.status)
+            .all()
+        }
+        my_status_counts = {status: counts.get(status, 0) for status in ACTION_STATUSES}
 
     return templates.TemplateResponse(
         request,
@@ -102,13 +302,13 @@ def dashboard(
             "user": user,
             "all_users": all_users,
             "item_rows": item_rows,
+            "timeline": _due_timeline([row["item"] for row in item_rows]) if show_timeline else None,
             "status_sel": status_filter,
             "person_sel": person,
+            "my_status_counts": my_status_counts,
             "open_item_count": len(open_items),
-            "workload_rows": workload_rows,
+            "workload_rows": _workload_rows(all_users, open_items) if not person else [],
             "assignees": assignee_options(db),
-            "my_messages": my_messages,
-            "message_max_len": MESSAGE_BODY_MAX_LEN,
             "ok": bool(ok),
             "msg": msg,
         },
@@ -159,20 +359,6 @@ def user_executive(
         .filter(ActionItem.assignee_id == target_user.id, ActionItem.status != STATUS_COMPLETED)
         .count()
     )
-    internal_messages = (
-        db.query(Message)
-        .filter(Message.sender_id == target_user.id, Message.created_at >= cutoff)
-        .count()
-    )
-    external_emails = (
-        db.query(AuditLog)
-        .filter(
-            AuditLog.user_id == target_user.id,
-            AuditLog.action.ilike("%email%"),
-            AuditLog.ts >= cutoff,
-        )
-        .count()
-    )
     overdue_count = (
         db.query(ActionItem)
         .filter(ActionItem.assignee_id == target_user.id, ActionItem.status != STATUS_COMPLETED,
@@ -195,38 +381,6 @@ def user_executive(
                 "status": task.status,
             }
         )
-    for msg in (
-        db.query(Message)
-        .filter(Message.sender_id == target_user.id)
-        .order_by(Message.created_at.desc())
-        .limit(6)
-        .all()
-    ):
-        recent_activity.append(
-            {
-                "ts": msg.created_at,
-                "kind": "Internal message",
-                "label": msg.body[:80],
-                "status": "sent",
-            }
-        )
-    for email in (
-        db.query(AuditLog)
-        .filter(AuditLog.user_id == target_user.id, AuditLog.action.ilike("%email%"))
-        .order_by(AuditLog.ts.desc())
-        .limit(6)
-        .all()
-    ):
-        recent_activity.append(
-            {
-                "ts": email.ts,
-                "kind": "External email",
-                "label": email.target_label or email.action,
-                "status": "sent",
-            }
-        )
-
-    recent_activity = sorted(recent_activity, key=lambda row: row["ts"], reverse=True)[:10]
 
     trend_days = []
     day_cursor = datetime.utcnow().date() - timedelta(days=days - 1)
@@ -254,43 +408,12 @@ def user_executive(
             )
             .count()
         )
-        action_items = (
-            db.query(ActionItem)
-            .filter(
-                ActionItem.assignee_id == target_user.id,
-                ActionItem.created_at >= day_start,
-                ActionItem.created_at < day_end,
-            )
-            .count()
-        )
-        internal_msgs = (
-            db.query(Message)
-            .filter(
-                Message.sender_id == target_user.id,
-                Message.created_at >= day_start,
-                Message.created_at < day_end,
-            )
-            .count()
-        )
-        emails = (
-            db.query(AuditLog)
-            .filter(
-                AuditLog.user_id == target_user.id,
-                AuditLog.action.ilike("%email%"),
-                AuditLog.ts >= day_start,
-                AuditLog.ts < day_end,
-            )
-            .count()
-        )
         trend_days.append(
             {
                 "day": current_day,
                 "label": current_day.strftime("%b %d"),
                 "opened": opened,
                 "closed": closed,
-                "action_items": action_items,
-                "internal_msgs": internal_msgs,
-                "emails": emails,
             }
         )
 
@@ -328,8 +451,6 @@ def user_executive(
             "tasks_opened": tasks_opened,
             "tasks_closed": tasks_closed,
             "open_backlog": open_backlog,
-            "internal_messages": internal_messages,
-            "external_emails": external_emails,
             "overdue_count": overdue_count,
             "recent_activity": recent_activity,
             "trend_days": trend_days,

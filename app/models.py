@@ -172,6 +172,10 @@ class ActionItem(Base):
         cascade="all, delete-orphan",
         order_by="ActionItemNote.created_at.desc()",
     )
+    review_notes: Mapped[list["ReviewNote"]] = relationship(
+        cascade="all, delete-orphan",
+        order_by="ReviewNote.created_at.desc(), ReviewNote.id.desc()",
+    )
 
     @property
     def display_title(self) -> str:
@@ -194,6 +198,21 @@ class ActionItemNote(Base):
 
     action_item: Mapped["ActionItem"] = relationship("ActionItem", back_populates="notes")
     author: Mapped["User | None"] = relationship("User")
+
+
+REVIEW_NOTE_MAX_LEN = 10_000
+
+
+class ReviewNote(Base):
+    __tablename__ = "review_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    action_item_id: Mapped[int] = mapped_column(ForeignKey("action_items.id"), index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    author: Mapped["User"] = relationship("User")
 
 
 class MailConfig(Base):

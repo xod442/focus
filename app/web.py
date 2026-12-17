@@ -16,9 +16,7 @@ templates.env.globals["config"] = config
 
 
 def _attention_count(request) -> int:
-    """Unread messages + action items flipped to "review" for the signed-in
-    user, computed once per request by middleware (see app/main.py) and
-    surfaced here as a nav badge on every page."""
+    """Action items needing review, computed once per request by middleware."""
     return getattr(request.state, "attention_count", 0)
 
 

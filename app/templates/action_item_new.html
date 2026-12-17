@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% block title %}New Action Item · FOCUS{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ rp }}/assets/vendor/flatpickr/flatpickr.min.css">
+<link rel="stylesheet" href="{{ rp }}/assets/vendor/flatpickr/flatpickr-dark.css">
+{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -12,12 +16,12 @@
     <label>Title
       <input name="title" maxlength="300" required autofocus placeholder="What needs to happen?">
     </label>
-    <details>
-      <summary>Optional details</summary>
-      <label>Priority<select name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></label>
-      <label>Due date<input type="date" name="due_date"></label>
-      <label>Description<textarea name="description" rows="3"></textarea></label>
-    </details>
+    <label>Due date (optional)
+      <span class="due-date-control">
+        <input id="due-date" type="date" name="due_date" placeholder="Select a date">
+        <button class="btn btn-sm ghost" id="clear-due-date" type="button" hidden>Clear due date</button>
+      </span>
+    </label>
     <label>Assign to
       <select name="assignee_id">
         {% for u in assignees %}
@@ -29,4 +33,21 @@
     <button class="btn" type="submit">Create action item</button>
   </form>
 </section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ rp }}/assets/vendor/flatpickr/flatpickr.min.js"></script>
+<script>
+  const dueDate = document.getElementById("due-date");
+  const clearDate = document.getElementById("clear-due-date");
+  const picker = flatpickr(dueDate, {
+    dateFormat: "Y-m-d",
+    disableMobile: true,
+    onChange: dates => { clearDate.hidden = dates.length === 0; }
+  });
+  clearDate.hidden = picker.selectedDates.length === 0;
+  clearDate.addEventListener("click", () => {
+    picker.clear();
+    dueDate.focus();
+  });
+</script>
 {% endblock %}

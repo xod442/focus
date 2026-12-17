@@ -7,13 +7,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from starlette import status
 
-from .. import audit, notifier
+from .. import audit
 from .. import permissions as perm
 from ..assignees import assignee_options, resolve_assignee
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import (
-    ActionItem, ActionItemNote, MESSAGE_BODY_MAX_LEN, Message, STATUS_COMPLETED,
+    ActionItem, ActionItemNote, STATUS_COMPLETED,
     STATUS_IN_PROGRESS, User,
     ACTION_PRIORITIES, ACTION_STATUSES, STATUS_NOT_STARTED, STATUS_BLOCKED, STAFF_ROLES,
 )
@@ -52,12 +52,6 @@ def _reassign(db: Session, item: ActionItem, assignee: User, user: User) -> None
         action_item_id=item.id, author_id=user.id,
         body=f"Owner changed from {previous} to {assignee.email}.",
     ))
-    db.add(Message(
-        sender_id=user.id, recipient_id=assignee.id,
-        body=f"Assigned to you: {item.display_title}"[:MESSAGE_BODY_MAX_LEN],
-        related_kind="action_item", related_id=item.id,
-        related_label=f"Action Item #{item.id}: {item.display_title}",
-    ))
 
 
 @router.post("/action-items/transfer")
@@ -86,7 +80,7 @@ def transfer_items(
                   target_id=item.id, target_label=item.display_title,
                   details=f"from={source.email} to={assignee.email}")
     return RedirectResponse(
-        f"/work?msg={quote(f'Transferred {len(items)} open action items to {assignee.email}.')}",
+        f"/team?msg={quote(f'Transferred {len(items)} open action items to {assignee.email}.')}",
         status_code=303,
     )
 
@@ -122,20 +116,13 @@ def create_item(
         assignee_id=assignee.id,
         title=title, description=description, priority=priority, due_date=due,
         status=STATUS_NOT_STARTED,
+        needs_review=assignee.id != user.id,
     )
     db.add(item)
-    db.flush()
-    if assignee.id != user.id:
-        db.add(Message(
-            sender_id=user.id, recipient_id=assignee.id,
-            body=f"Assigned to you: {item.display_title}"[:MESSAGE_BODY_MAX_LEN], related_kind="action_item",
-            related_id=item.id, related_label=f"Action Item #{item.id}: {item.display_title}",
-        ))
-        item.needs_review = True
     db.commit()
     audit.log(db, user, "action_item.create", target_type="action_item", target_id=item.id,
               target_label=item.display_title[:80])
-    return RedirectResponse("/work", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse("/work?status_filter=open&person=me", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/action-items/{item_id}/edit", response_class=HTMLResponse)
@@ -194,7 +181,17 @@ def update_item(
         due_date if due_date is not None else (item.due_date.isoformat() if item.due_date else ""),
     )
     previous_owner = item.assignee.email
+    previous_due = item.due_date
     item.title, item.description, item.priority, item.due_date = title, description, priority, due
+    if due != previous_due:
+        if previous_due is None:
+            change = f"Due date set to {due.isoformat()}."
+        elif due is None:
+            change = f"Due date cleared (was {previous_due.isoformat()})."
+        else:
+            verb = "extended" if due > previous_due else "moved"
+            change = f"Due date {verb} from {previous_due.isoformat()} to {due.isoformat()}."
+        db.add(ActionItemNote(action_item_id=item.id, author_id=user.id, body=change))
     if assignee_id.strip():
         assignee = resolve_assignee(db, assignee_id, current_id=item.assignee_id)
         _reassign(db, item, assignee, user)
@@ -269,104 +266,6 @@ def add_item_note(item_id: int, body: str = Form(...), db: Session = Depends(get
         audit.log(db, user, "action_item.note", target_type="action_item", target_id=item.id,
                   target_label=item.display_title[:80])
     return RedirectResponse(f"/action-items/{item.id}/edit", status_code=status.HTTP_303_SEE_OTHER)
-
-
-@router.post("/action-items/{item_id}/email")
-def email_item(
-    item_id: int,
-    request: Request,
-    to: str = Form(...),
-    note: str = Form(""),
-    db: Session = Depends(get_db),
-    user=Depends(get_current_user),
-):
-    if user is None:
-        return _login()
-    item = db.get(ActionItem, item_id)
-    referer = request.headers.get("referer", "/work")
-    if item is None:
-        return RedirectResponse("/work", status_code=status.HTTP_303_SEE_OTHER)
-
-    to = to.strip().lower()
-    # Only allow sending to a known, active user's address — never an arbitrary input.
-    recipient = db.query(User).filter(User.email == to, User.is_active.is_(True)).first()
-    if not to or recipient is None:
-        return RedirectResponse(
-            f"{referer}{'&' if '?' in referer else '?'}ok=0&msg={quote('Pick a valid recipient.')}",
-            status_code=status.HTTP_303_SEE_OTHER,
-        )
-
-    short_desc = item.display_title if len(item.display_title) <= 60 else item.display_title[:57] + "..."
-    subject = f"FOCUS Action Item #{item.id}: {short_desc}"
-    base = str(request.base_url).rstrip("/")
-    link = f"{base}/action-items/{item.id}/edit"
-    lines = [
-        f"{user.email} sent you a note about this action item in FOCUS:",
-        "",
-        f"  Action Item: #{item.id} — {item.display_title}",
-        f"  Requested by: {item.requested_by.email}",
-        f"  Assigned to:  {item.assignee.email}",
-        f"  Status:       {item.status.replace('_', ' ')}",
-        f"  Priority:     {item.priority}",
-        f"  Due date:     {item.due_date or 'None'}",
-        f"  Description:  {item.description}",
-        f"  Blocked:      {item.blocked_reason or 'No'}",
-        "",
-        note.strip() or "(no note added)",
-        "",
-        f"Open in FOCUS: {link}",
-    ]
-    ok, message = notifier.send(db, recipient.email, subject, "\n".join(lines))
-    audit.log(db, user, "action_item.email", target_type="action_item", target_id=item.id,
-              target_label=item.display_title[:80], details=f"to={recipient.email} sent={ok}")
-
-    msg = f"Email sent to {recipient.email}." if ok else message
-    return RedirectResponse(
-        f"{referer}{'&' if '?' in referer else '?'}ok={1 if ok else 0}&msg={quote(msg)}",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
-
-
-@router.post("/action-items/{item_id}/message")
-def message_item(
-    item_id: int,
-    request: Request,
-    body: str = Form(...),
-    db: Session = Depends(get_db),
-    user=Depends(get_current_user),
-):
-    if user is None:
-        return _login()
-    item = db.get(ActionItem, item_id)
-    referer = request.headers.get("referer", "/work")
-    if item is None:
-        return RedirectResponse("/work", status_code=status.HTTP_303_SEE_OTHER)
-
-    body = body.strip()[:MESSAGE_BODY_MAX_LEN]
-    if not body:
-        return RedirectResponse(
-            f"{referer}{'&' if '?' in referer else '?'}ok=0&msg={quote('Message cannot be empty.')}",
-            status_code=status.HTTP_303_SEE_OTHER,
-        )
-
-    short_desc = item.display_title if len(item.display_title) <= 60 else item.display_title[:57] + "..."
-    msg_row = Message(
-        sender_id=user.id,
-        recipient_id=item.assignee_id,
-        body=body,
-        related_kind="action_item",
-        related_id=item.id,
-        related_label=f"Action Item #{item.id}: {short_desc}",
-    )
-    db.add(msg_row)
-    db.commit()
-    audit.log(db, user, "message.send", target_type="action_item", target_id=item.id,
-              target_label=item.display_title[:80], details=f"to={item.assignee.email}")
-
-    return RedirectResponse(
-        f"{referer}{'&' if '?' in referer else '?'}ok=1&msg={quote('Message sent to ' + item.assignee.email + '.')}",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
 
 
 @router.post("/action-items/{item_id}/delete")

@@ -1,0 +1,29 @@
+<section class="card">
+  {% if team_page %}<h1>Team workload</h1>{% else %}<h2>Team workload</h2>{% endif %}
+  <p class="hint">Active action items by owner, including self-initiated work. Counts show visibility, not equivalent effort.</p>
+  <div class="table-scroll">
+  <table class="tbl">
+    <thead><tr><th>Owner</th><th>Active</th><th>Not started</th><th>In progress</th><th>Blocked</th><th>High priority</th><th>Overdue</th></tr></thead>
+    <tbody>
+    {% for r in workload_rows %}
+    <tr>
+      <td><a class="record-link" href="{{ rp }}/work?person={{ r.owner.id }}">{{ r.owner.email }}</a>{% if not r.owner.is_active %} <span class="pill amber">{{ 'invite pending' if r.owner.is_pending_registration else 'inactive' }}</span>{% endif %}</td>
+      <td><strong>{{ r.total }}</strong></td><td>{{ r.not_started }}</td><td>{{ r.in_progress }}</td>
+      <td>{{ r.blocked }}</td><td>{{ r.high }}</td><td>{{ r.overdue }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if user.role in ['admin', 'manager'] %}
+  <details class="work-transfer" id="work-transfer">
+    <summary>Transfer an owner's open action items</summary>
+    <p class="hint">For turnover or workload balancing. Completed items stay with their owner; history and dates are preserved.</p>
+    <form method="post" action="{{ rp }}/action-items/transfer" onsubmit="return confirm('Transfer all open action items to the selected new owner?');">
+      <label>From<select name="source_id" required><option value="">Select current owner</option>{% for u in all_users %}<option value="{{ u.id }}">{{ u.email }}{% if not u.is_active %} (inactive / invite pending){% endif %}</option>{% endfor %}</select></label>
+      <label>New owner<select name="assignee_id" required><option value="">Select new owner</option>{% for u in assignees %}<option value="{{ u.value }}">{{ u.email }}{% if u.pending %} (invite pending){% endif %}</option>{% endfor %}</select></label>
+      <button class="btn btn-sm" type="submit">Transfer open items</button>
+    </form>
+  </details>
+  {% endif %}
+</section>

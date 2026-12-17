@@ -13,7 +13,7 @@ from .. import audit, backup, config, notifier
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import (
-    ActionItem, ActionItemNote, Invite, Message, Presentation, STAFF_ROLES, Task,
+    ActionItem, ActionItemNote, Invite, Message, Presentation, ReviewNote, STAFF_ROLES, Task,
     User, VALID_ROLES, ROLE_MEMBER,
 )
 from ..security import generate_token, hash_password
@@ -183,6 +183,7 @@ def delete_user(user_id: int, request: Request, db: Session = Depends(get_db),
         .count()
     )
     note_count = db.query(ActionItemNote).filter(ActionItemNote.author_id == user_id).count()
+    note_count += db.query(ReviewNote).filter(ReviewNote.author_id == user_id).count()
     message_count = db.query(Message).filter(
         (Message.sender_id == user_id) | (Message.recipient_id == user_id)
     ).count()

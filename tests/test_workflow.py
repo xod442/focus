@@ -31,7 +31,22 @@ def test_title_only_creation_defaults_to_self_without_approval(client, db_sessio
     assert db_session.query(Task).count() == 0
 
 
-def test_manager_assignment_notifies_owner_and_records_creator(client, db_session, manager_user, member_user):
+def test_new_action_item_form_keeps_due_date_and_assignment_without_optional_details(client, member_user):
+    login(client, member_user)
+    page = client.get("/action-items/new")
+    assert page.status_code == 200
+    form = page.text.split('action="/action-items">', 1)[1].split("</form>", 1)[0]
+    due_date, _ = form.split('name="assignee_id"', 1)
+    assert 'type="date" name="due_date"' in due_date
+    assert 'id="clear-due-date"' in due_date
+    assert 'name="assignee_id"' in form
+    assert "Optional details" not in form
+    assert 'name="priority"' not in form
+    assert 'name="description"' not in form
+    assert 'src="/assets/vendor/flatpickr/flatpickr.min.js"' in page.text
+
+
+def test_manager_assignment_flags_review_and_records_creator(client, db_session, manager_user, member_user):
     login(client, manager_user)
     item = create_item(
         client, db_session, assignee_id=member_user.id, priority="high",
@@ -41,13 +56,12 @@ def test_manager_assignment_notifies_owner_and_records_creator(client, db_sessio
     assert item.assignee_id == member_user.id
     assert item.priority == "high"
     assert item.due_date == date(2026, 12, 1)
-    message = db_session.query(Message).one()
-    assert message.recipient_id == member_user.id
-    assert message.related_id == item.id
+    assert item.needs_review
+    assert db_session.query(Message).count() == 0
     client.post("/logout")
     login(client, member_user)
     assert item.title in client.get("/work?person=me").text
-    assert "nav-badge" in client.get("/").text
+    assert 'aria-current="page">Home<span class="nav-badge"' in client.get("/").text
 
 
 @pytest.mark.parametrize("fields", [
@@ -113,14 +127,14 @@ def test_workload_counts_all_active_statuses_and_ignores_completed(client, db_se
             blocked_reason="Dependency" if state == "blocked" else "",
         ))
     db_session.commit()
-    response = client.get("/work")
+    response = client.get("/team")
     row = next(r for r in response.context["workload_rows"] if r["owner"].id == member_user.id)
     assert {key: row[key] for key in ("total", "not_started", "in_progress", "blocked", "high", "overdue")} == {
         "total": 3, "not_started": 1, "in_progress": 1, "blocked": 1, "high": 3, "overdue": 3,
     }
-    assert response.context["open_item_count"] == 3
+    assert client.get("/work").context["open_item_count"] == 3
     assert len(client.get("/work?status_filter=blocked").context["item_rows"]) == 1
-    assert client.get("/").context["my_item_count"] == 3
+    assert len(client.get("/").context["item_rows"]) == 3
     assert client.get("/metrics").context["open_item_count"] == 3
     monkeypatch.setattr(config, "API_KEY", "test-workload")
     result = client.get("/api/v1/summary", headers={"X-API-Key": "test-workload"}).json()
@@ -153,8 +167,8 @@ def test_individual_reassignment_preserves_history_dates_and_creator(client, db_
     assert item.due_date == date(2026, 12, 1)
     assert any(note.body == "Important progress" for note in item.notes)
     assert any(member_user.email in note.body and other_member.email in note.body for note in item.notes)
-    message = db_session.query(Message).filter(Message.recipient_id == other_member.id).one()
-    assert message.related_id == item.id
+    assert item.needs_review
+    assert db_session.query(Message).count() == 0
 
 
 def test_bulk_transfer_includes_disabled_owners_but_leaves_completed_work(client, db_session, manager_user, member_user, other_member):
@@ -170,10 +184,13 @@ def test_bulk_transfer_includes_disabled_owners_but_leaves_completed_work(client
         ))
     db_session.commit()
     login(client, manager_user)
-    assert member_user.email in client.get("/work").text
+    team = client.get("/team")
+    assert member_user.email in team.text
+    assert 'id="work-transfer"' in team.text
     response = client.post("/action-items/transfer", data={
         "source_id": member_user.id, "assignee_id": other_member.id,
     })
+    assert response.url.path == "/team"
     assert "Transferred 3 open action items" in response.text
     db_session.expire_all()
     for item in db_session.query(ActionItem):
@@ -185,7 +202,7 @@ def test_bulk_transfer_includes_disabled_owners_but_leaves_completed_work(client
         if item.status != "completed":
             assert item.needs_review
             assert len(item.notes) == 1
-    assert db_session.query(Message).filter(Message.recipient_id == other_member.id).count() == 3
+    assert db_session.query(Message).count() == 0
     assert db_session.query(AuditLog).filter(AuditLog.action == "action_item.reassign").count() == 3
 
 
@@ -229,6 +246,19 @@ def test_reassignment_only_updates_preserve_optional_metadata(client, db_session
     assert item.priority == "high"
     assert item.due_date == date(2026, 12, 1)
     assert item.assignee_id == other_member.id
+
+
+def test_extending_due_date_is_recorded_in_history(client, db_session, member_user):
+    login(client, member_user)
+    item = create_item(client, db_session, due_date="2026-12-01")
+    page = client.get(f"/action-items/{item.id}/edit").text
+    assert "data-extend-days=\"7\"" in page and "flatpickr.min.js" in page
+
+    client.post(f"/action-items/{item.id}", data={"due_date": "2026-12-15"})
+    client.post(f"/action-items/{item.id}", data={"due_date": "2026-12-15"})
+    db_session.refresh(item)
+    assert item.due_date == date(2026, 12, 15)
+    assert [n.body for n in item.notes] == ["Due date extended from 2026-12-01 to 2026-12-15."]
 
 
 def test_former_owner_cannot_be_deleted_if_they_contributed_updates(client, db_session, manager_user, member_user, other_member):

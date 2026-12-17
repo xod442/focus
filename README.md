@@ -18,29 +18,55 @@ Replaces "email me what you did last week" with a living dashboard of:
 Action items have an owner, creator, priority, optional due date, and a dated,
 attributed update log. Statuses are **Not started / In progress / Blocked / Completed**.
 
-## Home and Work
+## Home and Team
 
-FOCUS opens on a home page (`/`) with separate **Work** and **Presentations**
-areas. Work (`/work`) contains action items and messages. Existing dashboard bookmarks with
-status/person filters redirect to Work with those filters preserved.
+**Home** (`/`) opens the **My Work** dashboard with your active action items,
+without status or person filters. Below the list, a **Due date timeline** draws each
+dated action item as a horizontal bar on one shared date scale, running from the day it
+was created to its due date, with a marker for today. Overdue and blocked bars are red;
+items without a due date are counted but not drawn. The **Team** tab (`/team`)
+shows only the team workload panel.
+Existing dashboard bookmarks with status/person filters redirect to `/work`
+with those filters preserved.
 
-The navigation keeps **Home**, **Work**, **Presentations**, and **Metrics** visible. Managers and admins
-can find **Admin** and **System Log** under **Manage**; **Account** contains
-**Change password** and **Log out**. The signed-in user's email and role remain
-visible in the header, even when menus are closed. On smaller screens, use
-**Menu** to expand the navigation.
+The navigation keeps **Home**, **Team**, **Review**, and **Metrics** visible. Managers and
+admins can find **Admin** and **System Log** under **Manage**; **Account**
+contains **Change password** and **Log out**. The signed-in user's email and
+role remain visible in the header, even when menus are closed. On smaller
+screens, use **Menu** to expand the navigation.
 
 **My Work** (`/work?person=me`) shows only items owned by you, not items you
-requested from somebody else. **Team View** (`/work`) shows each person's active
+requested from somebody else. Its summary shows your total assigned items and
+counts by status, including completed items, even when the list is filtered.
+**Team View** (`/team`) shows each person's active
 item count, broken down by status, plus high-priority and overdue counts. Counts
 are a visibility signal, not a comparison of effort or a performance score.
-Inactive owners with open work remain visible.
+Inactive owners with open work remain visible. Select an owner to open their action items.
+
+**Review** (`/review`) lists everyone's active action items for the Monday team
+call. Completed items are excluded; blocked and overdue work is prioritized.
+Use **Home** or the owner links on **Team** to edit action items.
+Hover over an action item's title to see its review log and latest progress
+note, or select the title with a keyboard or touch screen. Managers and admins can select **Add Note**
+to open the log and start a time-stamped entry. They can also edit their own entries.
+Changes save after a short pause or when leaving the note field; check for
+**Saved** before closing the page. Everyone who can open Review can read the log.
+
+**Leadership Summary** (`/leadership`) is a read-only view for managers and
+admins. It lists every open action item across the team, with its owner,
+status, priority, and due date. The last-seven-days accomplishments column
+stays blank until action items support weekly accomplishments. Review remains
+the workspace for the weekly meeting.
 
 Creating an item requires only a **title**; the owner defaults to yourself,
-priority to Normal, and status to Not started. Description and due date are
-optional. Start, complete, or reopen directly from a row. The detail page supports
+priority to Normal, and status to Not started. Choose a due date from the
+calendar on the creation form, or leave it blank. Change the priority or add
+a description on the detail page after creating the item.
+Start, complete, or reopen directly from a row. The detail page supports
 all four statuses; marking Blocked requires a short reason. Progress notes are
-optional. Status and ownership changes automatically enter the history.
+optional. Status, ownership, and due date changes automatically enter the history.
+To push a deadline out, open the item and use the due date calendar or the
+**+1 week**, **+2 weeks**, or **+1 month** buttons, then save.
 Blocked and overdue work sorts ahead of other active work. Filter by owner and
 status to focus the list. Creators, current owners, and managers/admins may edit
 or reassign an item; other team members can view it and contribute notes.
@@ -48,7 +74,7 @@ or reassign an item; other team members can view it and contribute notes.
 Managers/admins can **transfer all open items** from one owner to another using
 Team View's transfer panel (linked from Admin). Completed items stay put. Transfers
 preserve the creator, dates, notes, and original status, and log old/new owners.
-New assignments and reassignments send an in-app message to the new owner.
+New assignments and reassignments flag the item for the new owner's review.
 Disable departing users rather than deleting them to preserve attribution.
 
 ### Existing TODOs and upgrades
@@ -70,7 +96,7 @@ Both action-item assignment forms include people with an unexpired, unused
 invitation, labelled **invite pending**. Assigning work reserves an inactive
 account; the invitee cannot sign in (including via SSO) until they accept an
 invitation and set a password. Registration activates the same account, preserving
-its assignments and messages. Expired or revoked invites cannot receive new
+its assignments. Expired or revoked invites cannot receive new
 assignments; work already assigned remains attached to that email and can be
 reassigned or claimed after a fresh invitation is accepted. Disabled registered
 accounts are not eligible for new assignments.
@@ -80,16 +106,13 @@ so the assignee notices it without replacing the workflow status.
 It clears automatically the next time the assignee opens the item — no separate "mark as read" step.
 Marking the item complete also clears it.
 
-Each row also has a small ✉ icon — click it to email the owner
-directly from the dashboard. A modal opens with the
-recipient pre-filled (editable, but restricted to a known active user's
-address), a subject automatically set from the record's type and number (e.g.
-"Action Item #5: ..."), and a free-text note field. Sending
-uses the same SMTP forwarder configured in Admin → Mail forwarder.
+Action-item email and in-app messaging are no longer available. Existing messages
+are retained in the database but are not shown in the app. Account invitations can
+still be emailed from Admin.
 
 ## Presentations
 
-Use **Presentations** (`/presentations`) to track **Customer**, **Technical
+Open `/presentations` directly to track **Customer**, **Technical
 Spotlight**, and **Event** presentations. Each record has a title, an existing
 FOCUS user as owner, a selectable **Collaborate / Develop / Deliver** workflow
 stage, an optional planned delivery date with a clickable calendar picker (or
@@ -118,24 +141,6 @@ automatically on application startup without replacing tasks, action items,
 users, or messages. Backups include presentation records; restoring an older
 backup creates the missing table automatically. Metrics and the read-only
 summary API report action items, without double-counting retained legacy TODO rows.
-
-## Messages
-
-Every user has their own **My Messages** queue at the top of the Work dashboard —
-only messages addressed to them are shown. Each action item row has a
-💬 icon (next to ✉) for sending a short, in-app ping (up to 250 characters)
-to that record's owner/assignee — no email involved, and the recipient is
-always locked to that record's owner/assignee (not user-selectable). Each
-message shows the sender, timestamp, and a link back to the action item
-it was about.
-
-Each message has two actions: **↩ Reply** sends a new message straight back
-to whoever sent the original (carrying the same action item context),
-so a conversation can go back and forth between two people until either side
-clears it. **× Clear** (with a confirmation prompt, so an accidental click
-can't silently delete a message) permanently removes it from just that
-person's own queue — it isn't a shared/persistent inbox, and clearing your
-copy doesn't affect the other person's copy of a reply.
 
 ## HOLO single sign-on
 

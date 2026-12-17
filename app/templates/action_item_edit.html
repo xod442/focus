@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Action Item · FOCUS{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ rp }}/assets/vendor/flatpickr/flatpickr.min.css">
+<link rel="stylesheet" href="{{ rp }}/assets/vendor/flatpickr/flatpickr-dark.css">
+{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -20,7 +24,18 @@
     </label>
     <div class="grid2">
       <label>Priority<select name="priority">{% for p in ['low', 'normal', 'high'] %}<option value="{{ p }}" {% if item.priority == p %}selected{% endif %}>{{ p|capitalize }}</option>{% endfor %}</select></label>
-      <label>Due date<input type="date" name="due_date" value="{{ item.due_date or '' }}"></label>
+      <label>Due date
+        <span class="due-date-control">
+          <input id="due-date" type="date" name="due_date" value="{{ item.due_date or '' }}" placeholder="Select a date">
+          <button class="btn btn-sm ghost" id="clear-due-date" type="button" hidden>Clear due date</button>
+        </span>
+      </label>
+    </div>
+    <div class="due-extend" aria-label="Extend due date">
+      <span class="hint">Extend due date:</span>
+      <button class="btn btn-sm ghost" type="button" data-extend-days="7">+1 week</button>
+      <button class="btn btn-sm ghost" type="button" data-extend-days="14">+2 weeks</button>
+      <button class="btn btn-sm ghost" type="button" data-extend-months="1">+1 month</button>
     </div>
     <label>Assigned to
       <select name="assignee_id">
@@ -87,4 +102,32 @@
   <p class="muted">No notes yet.</p>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+{% if can_edit %}
+<script src="{{ rp }}/assets/vendor/flatpickr/flatpickr.min.js"></script>
+<script>
+  const dueDate = document.getElementById("due-date");
+  const clearDate = document.getElementById("clear-due-date");
+  const picker = flatpickr(dueDate, {
+    dateFormat: "Y-m-d",
+    disableMobile: true,
+    onChange: dates => { clearDate.hidden = dates.length === 0; }
+  });
+  clearDate.hidden = picker.selectedDates.length === 0;
+  clearDate.addEventListener("click", () => {
+    picker.clear();
+    dueDate.focus();
+  });
+  document.querySelectorAll("[data-extend-days], [data-extend-months]").forEach(button => {
+    button.addEventListener("click", () => {
+      const base = picker.selectedDates[0] ? new Date(picker.selectedDates[0]) : new Date();
+      if (button.dataset.extendDays) base.setDate(base.getDate() + Number(button.dataset.extendDays));
+      if (button.dataset.extendMonths) base.setMonth(base.getMonth() + Number(button.dataset.extendMonths));
+      picker.setDate(base, true);
+    });
+  });
+</script>
+{% endif %}
 {% endblock %}

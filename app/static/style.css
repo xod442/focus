@@ -99,15 +99,16 @@ body {
 .container { max-width: 960px; margin: 0 auto; padding: 28px; }
 .table-scroll { overflow-x: auto; }
 .table-scroll .tbl { min-width: 700px; }
+.review-items td { vertical-align: top; }
+.review-title-col { width: 40%; min-width: 14rem; }
+.review-log { overflow-wrap: anywhere; }
+.review-log > summary { cursor: pointer; font-weight: 700; width: fit-content; }
+.review-log > div { display: flow-root; contain: inline-size; }
 .work-transfer, .work-status { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .work-transfer summary, form > details > summary { cursor: pointer; margin-bottom: 14px; }
 .status-blocked { color: var(--danger); background: var(--danger-bg); }
 .status-not_started { color: var(--muted); background: var(--surface2); }
 .status-in_progress { color: var(--hpe-green-dark); background: var(--success-bg); }
-.focus-areas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-.focus-area { display: flex; flex-direction: column; }
-.focus-area h2 { font-size: 1.4rem; }
-.focus-area .backup-actions { margin-top: auto; padding-top: 16px; }
 .presentation-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 .presentation-table-scroll { overflow-x: auto; }
 .documentation-links { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; padding: 0; margin: 0 0 18px; }
@@ -124,7 +125,6 @@ body {
 .presentation-workflow .pill { padding: 6px 12px; background: var(--surface2); color: var(--muted); }
 .presentation-workflow .pill.current { background: var(--success-bg); color: var(--hpe-green-dark); }
 @media (max-width: 640px) {
-  .focus-areas { grid-template-columns: 1fr; }
   .page-head { flex-wrap: wrap; }
 }
 
@@ -170,6 +170,12 @@ input, select, textarea {
 input::placeholder, textarea::placeholder { color: var(--muted); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--hpe-green); border-color: var(--hpe-green); }
 input:disabled { background: rgba(255, 255, 255, .04); color: var(--muted); }
+.due-date-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.due-date-control input { width: 190px; max-width: 100%; margin-top: 6px; }
+.due-date-control button { margin-top: 6px; white-space: nowrap; }
+.due-date-control [hidden] { display: none; }
+.due-extend { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
+.due-extend .hint { margin-top: 0; }
 .hint { display: block; margin-top: 6px; font-size: .78rem; color: var(--muted); }
 
 .btn {
@@ -224,7 +230,7 @@ input:disabled { background: rgba(255, 255, 255, .04); color: var(--muted); }
   .brand small { display: block; margin-left: 0; }
 }
 
-/* ---- nav "needs your attention" badge (unread messages / review items) ---- */
+/* ---- nav "needs your attention" badge ---- */
 .nav-badge {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 17px; height: 17px; margin-left: 5px; padding: 0 5px;
@@ -748,35 +754,31 @@ body.warp-mode .mm2-task-form button.mm2-task:hover { outline: 2px solid var(--h
 .record-link { color: var(--hpe-green-dark); font-weight: 600; text-decoration: none; }
 .record-link:hover { color: var(--hpe-green); text-decoration: underline; }
 
-/* ---- Email-this-record icon + shared modal (dashboard) ---- */
 .icon-btn {
   background: none; border: none; cursor: pointer; padding: 0 2px;
   font-size: .95rem; line-height: 1; color: var(--muted);
 }
 .icon-btn:hover { color: var(--hpe-green-dark); }
 
-dialog#emailModal, dialog#messageModal, dialog#replyModal {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 22px 24px;
-  width: 92%;
-  max-width: 440px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+/* Home due-date timeline: one shared date axis, bars end on each due date. */
+.due-timeline .timeline-grid { display: grid; gap: 6px; margin-top: 12px; }
+.timeline-row { display: grid; grid-template-columns: minmax(120px, 220px) 1fr; align-items: center; gap: 12px; }
+.timeline-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .85rem;
+  color: var(--text); font-weight: 600; text-decoration: none; }
+a.timeline-label:hover { color: var(--hpe-green-dark); }
+.timeline-track { position: relative; height: 22px; margin-right: 48px; border-radius: 4px; background: rgba(255, 255, 255, .03); }
+.timeline-axis { height: 20px; background: none; border-bottom: 1px solid var(--line); }
+.timeline-tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-size: .7rem; color: var(--muted); white-space: nowrap; }
+.timeline-tick:first-child { transform: none; }
+.timeline-tick:last-child { transform: translateX(-100%); }
+.timeline-today { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent); z-index: 2; }
+.timeline-bar.timeline-bar { position: absolute; top: 4px; height: 14px; min-width: 4px; padding: 0;
+  border-radius: 3px 7px 7px 3px; background: var(--hpe-green); }
+.timeline-bar.status-not_started { background: #5f6b76; }
+.timeline-bar.status-blocked, .timeline-bar.overdue { background: var(--danger); }
+.timeline-due { position: absolute; top: 3px; margin-left: 6px; font-size: .7rem; color: var(--muted); white-space: nowrap; }
+.timeline-due.overdue { color: var(--danger); }
+@media (max-width: 640px) {
+  .timeline-row { grid-template-columns: 1fr; gap: 2px; }
+  .timeline-axis-row .timeline-label { display: none; }
 }
-dialog#emailModal::backdrop, dialog#messageModal::backdrop, dialog#replyModal::backdrop { background: rgba(0, 0, 0, .6); }
-dialog#emailModal form, dialog#messageModal form, dialog#replyModal form { margin: 0; }
-
-/* ---- Per-user message queue (dashboard) ---- */
-.msg-list { list-style: none; margin: 0; padding: 0; }
-.msg-row {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-  padding: 10px 0; border-bottom: 1px solid var(--line);
-}
-.msg-row:last-child { border-bottom: none; }
-.msg-text { font-size: .92rem; color: var(--text); }
-.msg-meta { font-size: .76rem; margin-top: 3px; }
-.msg-row .icon-btn { font-size: 1.2rem; line-height: 1; padding: 0 4px; }
-.msg-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-.msg-actions form { margin: 0; }

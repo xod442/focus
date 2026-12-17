@@ -1,0 +1,14 @@
+<div class="review-note">
+  <p class="hint" id="review-note-{{ note.id }}">
+    <time datetime="{{ note.created_at.isoformat() }}Z">{{ note.created_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</time>
+    &middot; {{ note.author.email }}
+  </p>
+  {% if editable %}
+  <textarea aria-labelledby="review-note-{{ note.id }}" rows="3" maxlength="{{ review_note_max_len }}"
+            data-review-note="{{ rp }}/review/notes/{{ note.id }}">{{ '\n' }}{{ note.body }}</textarea>
+  <span class="hint" role="status" data-save-status></span>
+  <button type="button" class="btn-link dark" data-retry-note hidden>Retry</button>
+  {% else %}
+  <p class="presentation-notes">{{ note.body }}</p>
+  {% endif %}
+</div>

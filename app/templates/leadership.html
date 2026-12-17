@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Leadership Summary · FOCUS{% endblock %}
+{% block content %}
+<h1>Leadership Summary</h1>
+<section class="card" aria-labelledby="open-action-items">
+  <h2 id="open-action-items">Open action items ({{ item_rows | length }})</h2>
+  {% if item_rows %}
+  <p class="hint">Weekly accomplishments will appear here once action items support them.</p>
+  <div class="table-scroll">
+    <table class="tbl">
+      <thead>
+        <tr><th>Title</th><th>Owner</th><th>Status</th><th>Priority</th><th>Due</th><th>Weekly accomplishments (last 7 days)</th></tr>
+      </thead>
+      <tbody>
+      {% for row in item_rows %}
+        {% set item = row.item %}
+        <tr>
+          <td>{{ item.display_title }}</td>
+          <td>{{ item.assignee.email }}</td>
+          <td>
+            <span class="status-badge status-{{ item.status }}">{{ item.status.replace('_', ' ') }}</span>
+            {% if item.blocked_reason %}<p class="hint">{{ item.blocked_reason }}</p>{% endif %}
+          </td>
+          <td>{{ item.priority | capitalize }}</td>
+          <td>{{ item.due_date or '—' }}{% if item.overdue %} <span class="pill amber">overdue</span>{% endif %}</td>
+          <td></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No open action items.</p>
+  {% endif %}
+</section>
+{% endblock %}
