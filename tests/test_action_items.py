@@ -78,6 +78,27 @@ def test_toggle_action_item_status(client, db_session, member_user):
     assert item.status == STATUS_COMPLETED
 
 
+def test_action_item_details_hide_updates_and_history(client, db_session, member_user):
+    from app.models import ActionItem, ActionItemNote
+
+    login(client, member_user)
+    client.post("/action-items", data={"title": "Review the launch plan"})
+    item = db_session.query(ActionItem).filter_by(title="Review the launch plan").one()
+    db_session.add(ActionItemNote(
+        action_item_id=item.id, author_id=member_user.id, body="Existing progress note",
+    ))
+    db_session.commit()
+
+    response = client.get(f"/action-items/{item.id}/edit")
+
+    assert response.status_code == 200
+    assert "Updates &amp; history" not in response.text
+    assert f"/action-items/{item.id}/notes" not in response.text
+    assert "Existing progress note" not in response.text
+    assert "Update status" in response.text
+    assert "Related SharePoint documents" in response.text
+
+
 def test_edit_by_non_assignee_flags_needs_review(client, db_session, member_user, other_member):
     login(client, member_user)
     client.post("/action-items", data={

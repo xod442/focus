@@ -113,30 +113,6 @@
   {% endif %}
 </section>
 
-<section class="card">
-  <h2>Updates &amp; history</h2>
-  <p class="hint">Add a short update when useful. Status and ownership changes are recorded automatically.</p>
-  <form method="post" action="{{ rp }}/action-items/{{ item.id }}/notes" class="inline-form">
-    <input type="text" name="body" placeholder="Add a note..." required style="flex:1 1 auto;">
-    <button class="btn btn-sm" type="submit">Add</button>
-  </form>
-  {% if item.notes %}
-  <ul class="queue-list" style="margin-top:12px;">
-    {% for n in item.notes %}
-    <li>
-      <div>
-        <div>{{ n.body }}</div>
-        <div class="muted" style="font-size:.78rem;">
-          {{ n.author.email if n.author else 'unknown' }} · {{ n.created_at.strftime('%Y-%m-%d %H:%M') }}
-        </div>
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted">No notes yet.</p>
-  {% endif %}
-</section>
 {% endblock %}
 
 {% block scripts %}

@@ -63,8 +63,8 @@ priority to Normal, and status to Not started. Choose a due date from the
 calendar on the creation form, or leave it blank. Change the priority or add
 a description on the detail page after creating the item.
 Start, complete, or reopen directly from a row. The detail page supports
-all four statuses; marking Blocked requires a short reason. Progress notes are
-optional. Status, ownership, and due date changes automatically enter the history.
+all four statuses; marking Blocked requires a short reason. Progress notes and
+change history are not shown on the detail page; saved records are retained.
 To push a deadline out, open the item and use the due date calendar or the
 **+1 week**, **+2 weeks**, or **+1 month** buttons, then save.
 The item page also has a **Related SharePoint documents** section: anyone who
@@ -72,7 +72,7 @@ can edit the item can add named HTTPS links (saved immediately) or remove them,
 and everyone can open them in a new tab.
 Blocked and overdue work sorts ahead of other active work. Filter by owner and
 status to focus the list. Creators, current owners, and managers/admins may edit
-or reassign an item; other team members can view it and contribute notes.
+or reassign an item; other team members can view it.
 
 Managers/admins can **transfer all open items** from one owner to another using
 Team View's transfer panel (linked from Admin). Completed items stay put. Transfers
@@ -184,7 +184,7 @@ not `localhost`. If `SSO_SHARED_SECRET` is empty, the button is hidden and
 
 | Role      | Can do |
 |-----------|--------|
-| `member`  | Create action items for themselves or teammates without approval. Edit/reassign items they created or currently own. View team workloads and add notes. |
+| `member`  | Create action items for themselves or teammates without approval. Edit/reassign items they created or currently own. View team workloads. |
 | `manager` | Everything a member can, plus edit or reassign **any** action item, bulk-transfer open work, and use the full admin console (users, invites, backups). |
 | `admin`   | Same access as manager. Intended for whoever owns the deployment. |
 
