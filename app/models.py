@@ -176,6 +176,10 @@ class ActionItem(Base):
         cascade="all, delete-orphan",
         order_by="ReviewNote.created_at.desc(), ReviewNote.id.desc()",
     )
+    document_links: Mapped[list["ActionItemLink"]] = relationship(
+        "ActionItemLink", back_populates="action_item", cascade="all, delete-orphan",
+        order_by="ActionItemLink.id",
+    )
 
     @property
     def display_title(self) -> str:
@@ -184,6 +188,18 @@ class ActionItem(Base):
     @property
     def overdue(self) -> bool:
         return self.status != STATUS_COMPLETED and self.due_date is not None and self.due_date < date.today()
+
+
+class ActionItemLink(Base):
+    """A named link to a SharePoint document related to an action item."""
+    __tablename__ = "action_item_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    action_item_id: Mapped[int] = mapped_column(ForeignKey("action_items.id"), index=True)
+    label: Mapped[str] = mapped_column(String(200))
+    url: Mapped[str] = mapped_column(Text)
+
+    action_item: Mapped["ActionItem"] = relationship("ActionItem", back_populates="document_links")
 
 
 class ActionItemNote(Base):

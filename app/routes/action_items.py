@@ -11,9 +11,10 @@ from .. import audit
 from .. import permissions as perm
 from ..assignees import assignee_options, resolve_assignee
 from ..db import get_db
+from ..doc_links import validate_link
 from ..deps import get_current_user
 from ..models import (
-    ActionItem, ActionItemNote, STATUS_COMPLETED,
+    ActionItem, ActionItemLink, ActionItemNote, STATUS_COMPLETED,
     STATUS_IN_PROGRESS, User,
     ACTION_PRIORITIES, ACTION_STATUSES, STATUS_NOT_STARTED, STATUS_BLOCKED, STAFF_ROLES,
 )
@@ -140,7 +141,11 @@ def edit_item_form(item_id: int, request: Request, db: Session = Depends(get_db)
         db.add(item)
         db.commit()
 
-    assignees = assignee_options(db, item.assignee)
+    return _edit_page(request, db, user, item)
+
+
+def _edit_page(request: Request, db: Session, user: User, item: ActionItem, status_code: int = 200,
+               link_error: str = "", link_label: str = "", link_url: str = "") -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "action_item_edit.html",
@@ -148,10 +153,61 @@ def edit_item_form(item_id: int, request: Request, db: Session = Depends(get_db)
             "request": request,
             "user": user,
             "item": item,
-            "assignees": assignees,
+            "assignees": assignee_options(db, item.assignee),
             "can_edit": perm.can_edit_action_item(user, item),
+            "link_error": link_error, "link_label": link_label, "link_url": link_url,
         },
+        status_code=status_code,
     )
+
+
+def _editable_item(db: Session, user: User, item_id: int) -> ActionItem:
+    item = db.get(ActionItem, item_id)
+    if item is None:
+        raise HTTPException(404, "Action item not found.")
+    if not perm.can_edit_action_item(user, item):
+        raise HTTPException(403, "Only the requester, the assignee, a manager, or an admin can edit this item.")
+    return item
+
+
+@router.post("/action-items/{item_id}/links")
+def add_document_link(
+    item_id: int, request: Request, label: str = Form(""), url: str = Form(""),
+    db: Session = Depends(get_db), user=Depends(get_current_user),
+):
+    if user is None:
+        return _login()
+    item = _editable_item(db, user, item_id)
+    label, url = label.strip(), url.strip()
+    error = validate_link(label, url, "Enter a valid HTTPS SharePoint URL without embedded credentials.")
+    if error:
+        return _edit_page(request, db, user, item, status_code=400,
+                          link_error=error, link_label=label, link_url=url)
+    link = ActionItemLink(action_item=item, label=label, url=url)
+    db.add(link)
+    item.updated_at = datetime.utcnow()
+    db.commit()
+    audit.log(db, user, "action_item.link_add", target_type="action_item", target_id=item.id,
+              target_label=item.display_title[:80], details=f"link_id={link.id}")
+    return RedirectResponse(f"/action-items/{item.id}/edit#documents", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/action-items/{item_id}/links/{link_id}/remove")
+def remove_document_link(
+    item_id: int, link_id: int, db: Session = Depends(get_db), user=Depends(get_current_user),
+):
+    if user is None:
+        return _login()
+    item = _editable_item(db, user, item_id)
+    link = next((link for link in item.document_links if link.id == link_id), None)
+    if link is None:
+        raise HTTPException(404, "Document link not found.")
+    db.delete(link)
+    item.updated_at = datetime.utcnow()
+    db.commit()
+    audit.log(db, user, "action_item.link_remove", target_type="action_item", target_id=item.id,
+              target_label=item.display_title[:80], details=f"link_id={link_id}")
+    return RedirectResponse(f"/action-items/{item.id}/edit#documents", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/action-items/{item_id}")

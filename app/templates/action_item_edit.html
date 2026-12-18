@@ -78,6 +78,41 @@
   {% endif %}
 </section>
 
+<section class="card" id="documents">
+  <h2>Related SharePoint documents</h2>
+  {% if link_error %}<div class="alert error" role="alert">{{ link_error }}</div>{% endif %}
+  {% if item.document_links %}
+  <ul class="documentation-links">
+    {% for link in item.document_links %}
+    <li>
+      <a class="documentation-pill" href="{{ link.url }}" target="_blank" rel="noopener noreferrer"
+         title="Open {{ link.label }} in a new tab">{{ link.label }} &nearr;</a>
+      {% if can_edit %}
+      <form method="post" action="{{ rp }}/action-items/{{ item.id }}/links/{{ link.id }}/remove"
+            onsubmit="return confirm('Remove this document link? The document itself will not be deleted.');">
+        <button class="icon-btn" type="submit" aria-label="Remove {{ link.label }} link">&times;</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No documents linked yet.</p>
+  {% endif %}
+  {% if can_edit %}
+  <form method="post" action="{{ rp }}/action-items/{{ item.id }}/links">
+    <label>Document name
+      <input name="label" value="{{ link_label }}" required maxlength="200" placeholder="e.g. Project plan">
+    </label>
+    <label>SharePoint URL
+      <input type="url" name="url" value="{{ link_url }}" required maxlength="8192" placeholder="https://your-team.sharepoint.com/...">
+    </label>
+    <p class="hint">Add link saves immediately. Documents open in a new tab; SharePoint access permissions still apply.</p>
+    <button class="btn btn-sm" type="submit">Add link</button>
+  </form>
+  {% endif %}
+</section>
+
 <section class="card">
   <h2>Updates &amp; history</h2>
   <p class="hint">Add a short update when useful. Status and ownership changes are recorded automatically.</p>

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app import config
-from app.models import ActionItem, AuditLog, Message, Task
+from app.models import ActionItem, ActionItemLink, AuditLog, Message, Task
 
 from .conftest import login
 
@@ -283,3 +283,27 @@ def test_legacy_description_only_creation_preserves_long_details(client, db_sess
     item = db_session.query(ActionItem).one()
     assert len(item.title) == 300
     assert item.description == ("Long description " * 40).strip()
+
+
+def test_sharepoint_document_links_on_action_item(client, db_session, member_user, other_member):
+    login(client, member_user)
+    item = create_item(client, db_session)
+    url = "https://contoso.sharepoint.com/sites/team/Plan.docx"
+
+    response = client.post(f"/action-items/{item.id}/links", data={"label": "Plan", "url": url},
+                           follow_redirects=False)
+    assert response.headers["location"] == f"/action-items/{item.id}/edit#documents"
+    bad = client.post(f"/action-items/{item.id}/links",
+                      data={"label": "Bad", "url": "http://user:pw@contoso.sharepoint.com/x"})
+    assert bad.status_code == 400 and "Enter a valid HTTPS SharePoint URL" in bad.text
+    link = db_session.query(ActionItemLink).one()
+    assert (link.label, link.url) == ("Plan", url)
+
+    login(client, other_member)
+    page = client.get(f"/action-items/{item.id}/edit").text
+    assert url in page and f"/links/{link.id}/remove" not in page
+    assert client.post(f"/action-items/{item.id}/links/{link.id}/remove").status_code == 403
+
+    login(client, member_user)
+    client.post(f"/action-items/{item.id}/links/{link.id}/remove")
+    assert db_session.query(ActionItemLink).count() == 0

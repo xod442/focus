@@ -1,7 +1,6 @@
 """Shared presentation visibility, with owner/staff editing and staff assignment."""
 from datetime import date, datetime
 import re
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -11,6 +10,7 @@ from starlette import status
 from .. import audit
 from .. import permissions as perm
 from ..db import get_db
+from ..doc_links import validate_link
 from ..deps import get_current_user
 from ..models import (
     PRESENTATION_CATEGORIES, PRESENTATION_NOTES_MAX_LEN, PRESENTATION_STAGES,
@@ -235,22 +235,7 @@ def add_documentation_link(
     if not perm.can_edit_presentation(user, presentation):
         raise HTTPException(status_code=403, detail="Only the owner or staff can edit this presentation.")
     label, url = label.strip(), url.strip()
-    error = ""
-    if not label or len(label) > 200:
-        error = "Enter a link name of 1 to 200 characters."
-    try:
-        parsed = urlsplit(url)
-        valid = (
-            parsed.scheme == "https" and bool(parsed.hostname)
-            and parsed.username is None and parsed.password is None
-            and parsed.port in (None, 443)
-            and not any(char.isspace() or ord(char) < 32 for char in url)
-            and "\\" not in url and len(url) <= 8192
-        )
-    except ValueError:
-        valid = False
-    if not valid:
-        error = error or "Enter a valid HTTPS documentation URL without embedded credentials."
+    error = validate_link(label, url, "Enter a valid HTTPS documentation URL without embedded credentials.")
     if error:
         return _form(
             request, db, user, presentation, status_code=400,
